@@ -64,8 +64,20 @@
 
         <div class="charts">
           <div class="chart-container">
-            <canvas id="chart"></canvas>
+            <div class="chart-viewport" role="region" aria-label="График расходов">
+              <div class="chart-surface">
+                <canvas id="chart"></canvas>
+              </div>
+            </div>
           </div>
+        </div>
+        <div id="chart-zoom-controls" class="chart-zoom-controls" hidden>
+          <div class="chart-zoom-buttons" role="group" aria-label="Масштаб графика">
+            <button type="button" class="btn-secondary" data-chart-zoom="out" aria-label="Уменьшить график" aria-controls="chart">−</button>
+            <button type="button" class="btn-secondary" data-chart-zoom="reset" aria-label="Сбросить масштаб графика" aria-controls="chart">100%</button>
+            <button type="button" class="btn-secondary" data-chart-zoom="in" aria-label="Увеличить график" aria-controls="chart">+</button>
+          </div>
+          <p id="chart-zoom-hint">Разведите два пальца для увеличения, листайте вбок для просмотра</p>
         </div>
         <button id="legend-toggle" type="button" class="legend-toggle-btn">Категории ▾</button>
         <div id="chart-legend" class="legend-hidden"></div>

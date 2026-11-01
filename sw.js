@@ -1,5 +1,5 @@
 // Bump VERSION whenever app shell files change to invalidate clients' caches.
-const VERSION = 'v35';
+const VERSION = 'v36';
 const CACHE_NAME = `finance-tracker-${VERSION}`;
 
 const APP_SHELL = [
@@ -11,6 +11,7 @@ const APP_SHELL = [
   './app.js',
   './js/autocomplete.js',
   './js/chart.js',
+  './js/chart-zoom.js',
   './js/db.js',
   './js/demo.js',
   './js/footer.js',

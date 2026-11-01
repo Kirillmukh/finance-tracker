@@ -158,6 +158,14 @@ describe('updateCharts', () => {
     expect(existing.destroy).toHaveBeenCalled()
   })
 
+  it('отключает масштабирование перед сменой типа графика', () => {
+    const existing = { destroy: vi.fn(), $barZoom: { destroy: vi.fn() } }
+    global.Chart.getChart = vi.fn(() => existing)
+    updateCharts({ Food: 100 })
+    expect(existing.$barZoom.destroy).toHaveBeenCalledOnce()
+    expect(existing.$barZoom.destroy.mock.invocationCallOrder[0]).toBeLessThan(existing.destroy.mock.invocationCallOrder[0])
+  })
+
   it('легенда добавляет категорию в hiddenCategories при скрытии', () => {
     updateCharts({ Food: 100, Transport: 50 })
 
@@ -269,5 +277,15 @@ describe('updateChartForTags', () => {
     updateChartForTags()
     mockChartInstance.options.onClick({}, [{ index: 1 }], mockChartInstance)
     expect(cb).toHaveBeenCalledWith('Transport')
+  })
+
+  it('не фильтрует по тегу после перемещения или масштабирования графика', () => {
+    const cb = vi.fn()
+    setSliceClickCallback(cb)
+    global.Chart.getChart = vi.fn(() => mockChartInstance)
+    mockChartInstance.$barZoom = { shouldSuppressClick: () => true }
+    updateChartForTags()
+    mockChartInstance.options.onClick({}, [{ index: 1 }], mockChartInstance)
+    expect(cb).not.toHaveBeenCalled()
   })
 })

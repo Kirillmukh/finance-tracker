@@ -1,5 +1,6 @@
 // Chart module - handles chart operations
 import { RATES } from './utils.js';
+import { setupBarChartZoom } from './chart-zoom.js';
 
 const CHART_COLORS = [
   '#4e79a7', '#f28e2b', '#e15759', '#76b7b2', '#59a14f',
@@ -84,6 +85,7 @@ function renderCustomLegend(chart) {
         if (Array.isArray(bgColors)) {
           chart.data.datasets[0].backgroundColor = visibleIndexes.map(({ index }) => bgColors[index]);
         }
+        chart.$barZoom?.reset();
         chart.update();
 
         const total = visibleIndexes.reduce((sum, { index }) => sum + values[index], 0);
@@ -123,7 +125,10 @@ function renderCustomLegend(chart) {
 
 export function updateCharts(object, type = "pie") {
   const existing = Chart.getChart("chart");
-  if (existing) existing.destroy();
+  if (existing) {
+    existing.$barZoom?.destroy();
+    existing.destroy();
+  }
 
   const entries = Object.entries(object).sort((a, b) => b[1] - a[1]);
   const labels = entries.map(([label]) => label);
@@ -137,8 +142,9 @@ export function updateCharts(object, type = "pie") {
       datasets: [{ data: values, backgroundColor: colors }],
     },
     options: {
+      ...(type === 'bar' ? { maintainAspectRatio: false } : {}),
       onClick: (event, elements, clickedChart) => {
-        if (!onSliceClickCallback) return;
+        if (!onSliceClickCallback || clickedChart.$barZoom?.shouldSuppressClick()) return;
         // Click past the slices reports null so the caller can clear its filter
         onSliceClickCallback(elements.length > 0 ? clickedChart.data.labels[elements[0].index] : null);
       },
@@ -165,6 +171,7 @@ export function updateCharts(object, type = "pie") {
     }
   });
   chart.$financeChartType = type;
+  if (type === 'bar') chart.$barZoom = setupBarChartZoom(chart);
 
   renderCustomLegend(chart);
   const toggle = document.getElementById("legend-toggle");
@@ -189,9 +196,10 @@ export function updateChartForTags() {
   barChart.data.datasets[0].label = "Сумма транзакций по тегам";
   barChart.options = {
     onClick: (event, elements, clickedChart) => {
-      if (!onSliceClickCallback) return;
+      if (!onSliceClickCallback || clickedChart.$barZoom?.shouldSuppressClick()) return;
       onSliceClickCallback(elements.length > 0 ? clickedChart.data.labels[elements[0].index] : null);
     },
+    maintainAspectRatio: false,
     scales: {
       x: { ticks: { display: false } },
       y: { beginAtZero: true },

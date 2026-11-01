@@ -382,10 +382,67 @@ input[type="time"] {
 }
 
 .chart-container {
-  display: flex;
   width: 100%;
   max-width: 260px;
-  justify-content: center;
+  min-width: 0;
+}
+
+.chart-viewport {
+  width: 100%;
+  overflow: hidden;
+}
+
+.chart-surface {
+  position: relative;
+  width: 100%;
+}
+
+.chart-container--bar .chart-viewport {
+  overflow-x: auto;
+  touch-action: pan-x pan-y;
+  overscroll-behavior-x: contain;
+}
+
+.chart-container--bar .chart-surface {
+  height: 200px;
+}
+
+.chart-viewport--zoomed {
+  cursor: grab;
+}
+
+.chart-viewport--dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.chart-zoom-controls {
+  margin: 10px 0;
+  text-align: center;
+}
+
+.chart-zoom-controls[hidden] {
+  display: none;
+}
+
+.chart-zoom-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chart-zoom-buttons button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 12px;
+  margin: 0;
+}
+
+#chart-zoom-hint {
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .char-container.hide {
