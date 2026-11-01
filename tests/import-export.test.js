@@ -156,7 +156,7 @@ describe('ImportExport.exportData', () => {
       return el
     })
     ie.exportData()
-    expect(downloadName).toMatch(/^\d{2}\.\d{2}\.\d{4}\.json$/)
+    expect(downloadName).toMatch(/^\d{4}\.\d{2}\.\d{2}\.json$/)
   })
 
   it('экспортирует JSON в формате { transactions: [...], settings: {...} }', () => {
@@ -234,7 +234,7 @@ describe('ImportExport.exportFilteredData', () => {
     ie = new ImportExport(db, manager)
     const captured = captureDownloadName()
     ie.exportFilteredData()
-    expect(captured.name).toMatch(new RegExp(`^\\d{2}\\.\\d{2}\\.\\d{4}-${suffix}\\.json$`))
+    expect(captured.name).toMatch(new RegExp(`^\\d{4}\\.\\d{2}\\.\\d{2}-${suffix}\\.json$`))
   })
 
   it('суффикс берётся из limit ПОСЛЕ выборки (сброс default-tag → all)', () => {

@@ -80,7 +80,7 @@ describe('countMapDec', () => {
 describe('formatDate', () => {
   it('возвращает ДД.ММ.ГГГГ без флага day', () => {
     const date = new Date(2024, 0, 5) // 5 янв 2024
-    expect(formatDate(date)).toBe('05.01.2024')
+    expect(formatDate(date)).toBe('2024.01.05')
   })
 
   it('возвращает ДД.ММ ЧЧ:ММ с флагом day=true', () => {
@@ -90,7 +90,7 @@ describe('formatDate', () => {
 
   it('добавляет ведущий ноль к дням и месяцам', () => {
     const date = new Date(2024, 0, 1) // 1 янв 2024
-    expect(formatDate(date)).toBe('01.01.2024')
+    expect(formatDate(date)).toBe('2024.01.01')
   })
 
   it('добавляет ведущий ноль к часам и минутам', () => {
@@ -100,7 +100,7 @@ describe('formatDate', () => {
 
   it('корректно форматирует двузначные значения', () => {
     const date = new Date(2024, 11, 31, 23, 59) // 31 дек 2024, 23:59
-    expect(formatDate(date)).toBe('31.12.2024')
+    expect(formatDate(date)).toBe('2024.12.31')
     expect(formatDate(date, true)).toBe('31.12 23:59')
   })
 })

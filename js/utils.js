@@ -34,7 +34,7 @@ export function formatDate(date, day = false) {
     return `${dd}.${mm} ${hours}:${minutes}`;
   }
   const yy = date.getFullYear();
-  return dd + "." + mm + "." + yy;
+  return yy + "." + mm + "." + dd;
 }
 
 export function getDateRange(period = "day", date = new Date(), customStart = null, customEnd = null) {
