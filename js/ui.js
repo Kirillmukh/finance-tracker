@@ -215,9 +215,25 @@ export class UI {
             )
             .join("")}
           </div>
-        <div>
-        <strong>Дата</strong> <input type="date" id="modal-date-input"><br>
-        <strong>Время</strong> <input type="time" id="modal-time-input">
+        </div>
+        <div class="datetime-inputs">
+          <div class="datetime-field">
+            <label for="modal-date-input">Дата</label>
+            <div class="date-input-row">
+              <button type="button" id="modal-date-minus" class="date-step-btn" aria-label="Минус один день">−1</button>
+              <input type="date" id="modal-date-input">
+              <button type="button" id="modal-date-plus" class="date-step-btn" aria-label="Плюс один день">+1</button>
+            </div>
+          </div>
+          <div class="datetime-field">
+            <label for="modal-time-input">Время</label>
+            <div class="time-input-row">
+              <button type="button" id="modal-time-minus" class="date-step-btn" aria-label="Минус один час">−1</button>
+              <input type="time" id="modal-time-input">
+              <button type="button" id="modal-time-plus" class="date-step-btn" aria-label="Плюс один час">+1</button>
+            </div>
+          </div>
+        </div>
       </div>
       <div class="column">
         <button id="modal-save-btn">Сохранить изменения</button>

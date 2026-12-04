@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { ImportExport } from '../js/import-export.js'
 
 // jsdom localStorage Proxy не всегда корректно обрабатывает delete — стабим простым моком
@@ -113,9 +113,15 @@ beforeEach(() => {
   fileReaderShouldError = false
   URL.createObjectURL = vi.fn(() => 'blob:mock')
   URL.revokeObjectURL = vi.fn()
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
   db = makeDB()
   manager = makeTransactionManager()
   ie = new ImportExport(db, manager)
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe('ImportExport.exportData', () => {

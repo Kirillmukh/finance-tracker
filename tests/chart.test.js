@@ -36,7 +36,7 @@ function setupChartMock(existingChart = null) {
     })),
   }
 
-  global.Chart = vi.fn(() => mockChartInstance)
+  global.Chart = vi.fn(function () { return mockChartInstance })
   global.Chart.getChart = vi.fn(() => existingChart)
 
   document.body.innerHTML = '<canvas id="chart"></canvas><div id="chart-legend"></div>'

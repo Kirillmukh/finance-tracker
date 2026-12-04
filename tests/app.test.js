@@ -4,11 +4,11 @@ let mockTransactionManager
 let mockUI
 
 vi.mock('../js/db.js', () => ({
-  Database: vi.fn(() => ({ init: vi.fn(() => Promise.resolve()) }))
+  Database: vi.fn(function () { return { init: vi.fn(() => Promise.resolve()) } })
 }))
 
 vi.mock('../js/ui.js', () => ({
-  UI: vi.fn(() => {
+  UI: vi.fn(function () {
     mockUI = {
       setupCategoryInput: vi.fn(),
       setupTagInput: vi.fn(),
@@ -27,15 +27,15 @@ vi.mock('../js/ui.js', () => ({
 }))
 
 vi.mock('../js/modal.js', () => ({
-  Modal: vi.fn(() => ({ open: vi.fn(), close: vi.fn() }))
+  Modal: vi.fn(function () { return { open: vi.fn(), close: vi.fn() } })
 }))
 
 vi.mock('../js/navigation.js', () => ({
-  Navigation: vi.fn(() => ({ init: vi.fn(), showPage: vi.fn() }))
+  Navigation: vi.fn(function () { return { init: vi.fn(), showPage: vi.fn() } })
 }))
 
 vi.mock('../js/transactions.js', () => ({
-  TransactionManager: vi.fn().mockImplementation(() => {
+  TransactionManager: vi.fn(function () {
     mockTransactionManager = {
       init: vi.fn(() => Promise.resolve()),
       getAllCategories: vi.fn(() => new Map()),
@@ -52,7 +52,7 @@ vi.mock('../js/transactions.js', () => ({
 }))
 
 vi.mock('../js/import-export.js', () => ({
-  ImportExport: vi.fn(() => ({}))
+  ImportExport: vi.fn(function () { return {} })
 }))
 
 vi.mock('../js/storage.js', () => ({
@@ -76,7 +76,7 @@ vi.mock('../js/rename-tag.js', () => ({
 }))
 
 vi.mock('../js/demo.js', () => ({
-  Demo: vi.fn(() => ({ isDemo: vi.fn(() => false) })),
+  Demo: vi.fn(function () { return { isDemo: vi.fn(() => false) } }),
   setupDemoUI: vi.fn()
 }))
 
@@ -276,7 +276,8 @@ describe('app.js — дата и время заполняются при заг
 })
 
 describe('app.js — дефолтные тег и оценка применяются один раз при загрузке', () => {
-  beforeAll(async () => {
+  // Vitest очищает историю вызовов перед каждым тестом, после beforeAll.
+  beforeEach(async () => {
     setupDOM()
     Storage.getDefaultTag.mockReturnValue('обед')
     Storage.getDefaultRate.mockReturnValue('good')

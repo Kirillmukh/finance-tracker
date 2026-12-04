@@ -335,6 +335,20 @@ export class TransactionManager {
     const hours = String(date.getHours()).padStart(2, '0');
     const minutes = String(date.getMinutes()).padStart(2, '0');
     timeInput.value = `${hours}:${minutes}`;
+
+    document.getElementById("modal-date-minus").addEventListener("click", () => {
+      dateInput.value = shiftDateInputValue(dateInput.value, -1);
+    });
+    document.getElementById("modal-date-plus").addEventListener("click", () => {
+      dateInput.value = shiftDateInputValue(dateInput.value, 1);
+    });
+
+    document.getElementById("modal-time-minus").addEventListener("click", () => {
+      timeInput.value = shiftTimeInputValue(timeInput.value, -1);
+    });
+    document.getElementById("modal-time-plus").addEventListener("click", () => {
+      timeInput.value = shiftTimeInputValue(timeInput.value, 1);
+    });
     
     document.getElementById("modal-rate-select").value = transaction.rate;
 

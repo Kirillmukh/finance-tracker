@@ -582,7 +582,10 @@ describe('TransactionManager.openTransactionModal — открытие мода�
   }
 
   function makeManagerForModal() {
-    const db = { init: vi.fn(() => Promise.resolve()) }
+    const db = {
+      init: vi.fn(() => Promise.resolve()),
+      updateTransaction: vi.fn((_tx, cb) => cb()),
+    }
     const realUI = new UI(null)
     const modal = {
       open: vi.fn((_title, content) => {
@@ -618,6 +621,99 @@ describe('TransactionManager.openTransactionModal — открытие мода�
     const mgr = makeManagerForModal()
     mgr.openTransactionModal(transaction)
     expect(document.getElementById('modal-time-input').value).toBe('10:30')
+  })
+
+  it.each([
+    ['2024-03-01', 'modal-date-minus', '2024-02-29'],
+    ['2026-01-01', 'modal-date-minus', '2025-12-31'],
+    ['2026-12-31', 'modal-date-plus', '2027-01-01'],
+  ])('сдвигает дату %s кнопкой %s до %s, сохраняя время', (initial, buttonId, expected) => {
+    const mgr = makeManagerForModal()
+    mgr.openTransactionModal(transaction)
+    const dateInput = document.getElementById('modal-date-input')
+    dateInput.value = initial
+
+    document.getElementById(buttonId).click()
+
+    expect(dateInput.value).toBe(expected)
+    expect(document.getElementById('modal-time-input').value).toBe('10:30')
+  })
+
+  it.each([
+    ['23:45', 'modal-time-plus', '00:45'],
+    ['00:15', 'modal-time-minus', '23:15'],
+    ['10:05', 'modal-time-plus', '11:05'],
+  ])('сдвигает время %s кнопкой %s до %s, сохраняя дату', (initial, buttonId, expected) => {
+    const mgr = makeManagerForModal()
+    mgr.openTransactionModal(transaction)
+    const timeInput = document.getElementById('modal-time-input')
+    timeInput.value = initial
+
+    document.getElementById(buttonId).click()
+
+    expect(timeInput.value).toBe(expected)
+    expect(document.getElementById('modal-date-input').value).toBe('2024-03-15')
+  })
+
+  it.each([
+    ['modal-date-input', 'modal-date-minus', '2026-06-11'],
+    ['modal-date-input', 'modal-date-plus', '2026-06-13'],
+    ['modal-time-input', 'modal-time-minus', '13:30'],
+    ['modal-time-input', 'modal-time-plus', '15:30'],
+  ])('при пустом поле %s кнопка %s использует текущий момент', (inputId, buttonId, expected) => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date(2026, 5, 12, 14, 30))
+      const mgr = makeManagerForModal()
+      mgr.openTransactionModal(transaction)
+      document.getElementById(inputId).value = ''
+
+      document.getElementById(buttonId).click()
+
+      expect(document.getElementById(inputId).value).toBe(expected)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('кнопки модалки не меняют форму добавления и не сохраняют транзакцию', () => {
+    document.body.insertAdjacentHTML('afterbegin', `
+      <input type="date" id="date-input" value="2026-06-09">
+      <input type="time" id="time-input" value="14:30">
+    `)
+    const mgr = makeManagerForModal()
+    const tx = { ...transaction, tags: [] }
+    mgr.openTransactionModal(tx)
+
+    document.getElementById('modal-date-plus').click()
+    document.getElementById('modal-time-minus').click()
+
+    expect(document.getElementById('date-input').value).toBe('2026-06-09')
+    expect(document.getElementById('time-input').value).toBe('14:30')
+    expect(tx).toEqual(transaction)
+    expect(mgr.db.updateTransaction).not.toHaveBeenCalled()
+  })
+
+  it('сохраняет дату и время после нажатия кнопок и корректно открывается повторно', () => {
+    const mgr = makeManagerForModal()
+    vi.spyOn(mgr, 'singleLoadTransactionsRender').mockImplementation(() => {})
+    const tx = { ...transaction, tags: [], date: new Date(2024, 2, 15, 23, 45, 17).getTime() }
+    mgr.openTransactionModal(tx)
+
+    document.getElementById('modal-date-minus').click()
+    document.getElementById('modal-time-plus').click()
+    document.getElementById('modal-save-btn').click()
+
+    expect(mgr.db.updateTransaction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      date: new Date(2024, 2, 14, 0, 45, 17).getTime(),
+    }), expect.any(Function))
+    expect(mgr.modal.close).toHaveBeenCalledOnce()
+
+    mgr.openTransactionModal(tx)
+    expect(document.getElementById('modal-date-input').value).toBe('2024-03-14')
+    expect(document.getElementById('modal-time-input').value).toBe('00:45')
+    document.getElementById('modal-date-plus').click()
+    expect(document.getElementById('modal-date-input').value).toBe('2024-03-15')
   })
 
   it('select рейтинга установлен в значение транзакции', () => {
