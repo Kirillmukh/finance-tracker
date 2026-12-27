@@ -1,4 +1,8 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { IDBKeyRange } from 'fake-indexeddb'
+import { toDateInputValue } from '../js/utils.js'
 
 vi.mock('../js/storage.js', () => ({
   Storage: {
@@ -31,7 +35,7 @@ vi.mock('../js/chart.js', () => ({
 import { TransactionManager } from '../js/transactions.js'
 import { UI } from '../js/ui.js'
 import { Storage } from '../js/storage.js'
-import { getHiddenCategories } from '../js/chart.js'
+import { getHiddenCategories, updateCharts } from '../js/chart.js'
 
 const sampleTransactions = [
   { id: 1, description: 'A', amount: 100, category: 'Food', rate: 'ok', tags: ['lunch', 'cafe'], date: 1000 },
@@ -566,7 +570,7 @@ describe('TransactionManager.toggleTagFilter — фильтр по клику н
     updateCharts.mockClear()
     mgr.limit = 'default-tag'
     mgr.loadTransactions([...sampleTransactions])
-    expect(updateCharts).toHaveBeenCalledWith({ cafe: 100, dinner: 200 }, 'bar')
+    expect(updateCharts).toHaveBeenCalledWith({ cafe: 100, dinner: 200 }, 'bar', true)
   })
 })
 
@@ -1286,21 +1290,11 @@ describe('TransactionManager.setupTransactionForm — форма добавле�
 })
 
 describe('TransactionManager.setupLimitSelect — выбор периода', () => {
+  const html = readFileSync(resolve(__dirname, '../index.html'), 'utf8')
+  const home = new DOMParser().parseFromString(html, 'text/html').getElementById('home-page')
+
   function setupLimitDOM() {
-    document.body.innerHTML = `
-      <select id="transactions-limit">
-        <option value="all">Все</option>
-        <option value="day">День</option>
-        <option value="week">Неделя</option>
-        <option value="month">Месяц</option>
-        <option value="year">Год</option>
-        <option value="custom">Произвольный</option>
-      </select>
-      <div id="custom-period-inputs" style="display: none">
-        <input id="custom-start-date" type="date">
-        <input id="custom-end-date" type="date">
-      </div>
-    `
+    document.body.replaceChildren(home.cloneNode(true))
   }
 
   function makeManagerForLimit(limit = 'all') {
@@ -1407,7 +1401,7 @@ describe('TransactionManager.setupLimitSelect — выбор периода', ()
     const select = document.getElementById('transactions-limit')
     select.value = 'custom'
     select.dispatchEvent(new Event('change'))
-    const today = new Date().toISOString().split('T')[0]
+    const today = toDateInputValue(new Date())
     expect(document.getElementById('custom-end-date').value).toBe(today)
   })
 
@@ -1426,7 +1420,7 @@ describe('TransactionManager.setupLimitSelect — выбор периода', ()
     setupLimitDOM()
     const mgr = makeManagerForLimit('custom')
     mgr.setupLimitSelect()
-    const today = new Date().toISOString().split('T')[0]
+    const today = toDateInputValue(new Date())
     expect(document.getElementById('custom-end-date').value).toBe(today)
   })
 
@@ -1446,6 +1440,287 @@ describe('TransactionManager.setupLimitSelect — выбор периода', ()
     expect(mgr.limit).toBe('all')
     expect(Storage.setLimit).toHaveBeenCalledWith('all')
   })
+  describe('листание периодов', () => {
+    const byId = id => document.getElementById(id)
+    const change = (id, value) => {
+      byId(id).value = value
+      byId(id).dispatchEvent(new Event('change'))
+    }
+    let mgr
+
+    beforeEach(() => {
+      setupLimitDOM()
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date(2024, 2, 31, 0, 30))
+      vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+      Storage.getLimit.mockReturnValue('month')
+      Storage.getDefaultTag.mockReturnValue('lunch')
+      Storage.getChartTarget.mockReturnValue('category')
+      const rows = [
+        { ...sampleTransactions[0], date: +new Date(2024, 1, 1) },
+        { ...sampleTransactions[1], date: +new Date(2024, 2, 1) - 1 },
+        { ...sampleTransactions[2], date: +new Date(2024, 2, 1) },
+      ]
+      mgr = makeManager()
+      mgr.db.readOnlyTransaction = ([cb]) => cb([...rows])
+      mgr.db.readOnlyTransactionByDate = ([cb], range) => cb(rows.filter(t => range.includes(t.date)))
+      mgr.singleLoadTransactionsRender()
+      mgr.setupLimitSelect()
+      mgr.setupChartTargetSelect()
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+      document.body.replaceChildren()
+    })
+
+    function touch(target, type, points, ended = []) {
+      const touches = list => list.map(([clientX, clientY], identifier) => ({ clientX, clientY, identifier }))
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      Object.assign(event, { touches: touches(points), changedTouches: touches(ended) })
+      target.dispatchEvent(event)
+      return event
+    }
+
+    function swipe(target, dx, dy = 0) {
+      touch(target, 'touchstart', [[160, 200]])
+      const end = [[160 + dx, 200 + dy]]
+      touch(target, 'touchmove', end)
+      return touch(target, 'touchend', [], end)
+    }
+
+    it('свайп вправо по записи открывает предыдущий месяц, влево по графику — следующий', () => {
+      const row = document.querySelector('.transaction-li strong')
+      expect(swipe(row, 100, 8).defaultPrevented).toBe(true)
+      expect(byId('period-label').textContent).toBe('Февраль 2024')
+      expect(byId('balance').textContent).toBe('300')
+      expect(swipe(byId('chart'), -120).defaultPrevented).toBe(true)
+      expect(byId('period-label').textContent).toBe('Март 2024')
+      expect(byId('balance').textContent).toBe('50')
+    })
+
+    describe('анимация смены периода', () => {
+      let animations
+      beforeEach(() => {
+        animations = []
+        Element.prototype.animate = function (frames, options) {
+          const animation = { target: this, frames, options, cancel: vi.fn() }
+          animations.push(animation)
+          return animation
+        }
+        vi.stubGlobal('matchMedia', () => ({ matches: false }))
+      })
+
+      afterEach(() => {
+        delete Element.prototype.animate
+      })
+
+      it.each([
+        ['свайп вправо', () => swipe(byId('period-label'), 100), 1, 'Февраль 2024', '300'],
+        ['стрелка назад', () => byId('period-prev').click(), 1, 'Февраль 2024', '300'],
+        ['свайп влево', () => swipe(byId('period-label'), -100), -1, 'Апрель 2024', '0'],
+        ['стрелка вперёд', () => byId('period-next').click(), -1, 'Апрель 2024', '0'],
+      ])(
+        '%s — старый период уходит, новый входит с другой стороны',
+        (_, move, sign, label, amount) => {
+          move()
+          expect(animations.map(a => a.target)).toEqual([
+            document.querySelector('.balance'), byId('period-label').parentElement, byId('period-results'),
+          ])
+          expect(byId('period-label').textContent).toBe('Март 2024')
+          expect(byId('balance').textContent).toBe('50')
+          for (const { frames, options } of animations) {
+            expect(options.duration).toBe(100)
+            expect(frames[1].transform).toBe(`translateX(${sign * 24}px)`)
+            expect(frames[1].opacity).toBe(0)
+          }
+          animations[0].onfinish()
+          expect(byId('period-label').textContent).toBe(label)
+          expect(byId('balance').textContent).toBe(amount)
+          expect(updateCharts).toHaveBeenLastCalledWith(expect.any(Object), 'pie', false)
+          expect(animations).toHaveLength(6)
+          for (const { frames, options } of animations.slice(3)) {
+            expect(options.duration).toBe(210)
+            expect(frames[0].transform).toBe(`translateX(${-sign * 32}px)`)
+            expect(frames[1]).toEqual({ transform: 'translateX(0)', opacity: 1 })
+          }
+        }
+      )
+
+      it('повторный свайп отменяет прежний переход, стрелка прерывает появление', () => {
+        swipe(byId('period-label'), 100)
+        swipe(byId('period-label'), 100)
+        expect(animations[0].cancel).toHaveBeenCalled()
+        animations[0].onfinish()
+        expect(byId('period-label').textContent).toBe('Март 2024')
+        animations[3].onfinish()
+        expect(byId('period-label').textContent).toBe('Январь 2024')
+        byId('period-next').click()
+        expect(animations[6].cancel).toHaveBeenCalled()
+        expect(byId('period-label').textContent).toBe('Январь 2024')
+        animations[9].onfinish()
+        expect(byId('period-label').textContent).toBe('Февраль 2024')
+        expect(animations).toHaveLength(15)
+      })
+
+      it('два быстрых нажатия стрелки не дают первому переходу подменить второй', () => {
+        byId('period-prev').click()
+        byId('period-prev').click()
+        expect(animations[0].cancel).toHaveBeenCalled()
+        animations[3].onfinish()
+        animations[0].onfinish()
+        expect(byId('period-label').textContent).toBe('Январь 2024')
+        expect(byId('balance').textContent).toBe('0')
+      })
+
+      it('ждёт данные до начала анимации и игнорирует запоздавший ответ после смены направления', () => {
+        const reads = []
+        mgr.db.readOnlyTransactionByDate = ([cb]) => reads.push(cb)
+        byId('period-prev').click()
+        swipe(byId('period-label'), -100)
+        expect(animations).toHaveLength(0)
+        expect(byId('balance').textContent).toBe('50')
+        reads[1]([sampleTransactions[2]])
+        reads[0](sampleTransactions.slice(0, 2))
+        expect(animations).toHaveLength(3)
+        animations[0].onfinish()
+        expect(byId('period-label').textContent).toBe('Март 2024')
+        expect(byId('balance').textContent).toBe('50')
+        expect(byId('period-current').hidden).toBe(true)
+      })
+
+      it('смена фильтра во время анимации отменяет переход и сохраняет новую выборку', () => {
+        byId('period-prev').click()
+        change('transactions-limit', 'all')
+        expect(animations.every(animation => animation.cancel.mock.calls.length === 1)).toBe(true)
+        animations[0].onfinish()
+        expect(animations).toHaveLength(3)
+        expect(byId('period-navigation').hidden).toBe(true)
+        expect(byId('balance').textContent).toBe('350')
+        expect(document.querySelectorAll('.transaction-li')).toHaveLength(3)
+      })
+
+      it('при уменьшении движения переключает сразу, без анимации страницы и графика', () => {
+        vi.stubGlobal('matchMedia', query => ({ matches: query === '(prefers-reduced-motion: reduce)' }))
+        swipe(byId('period-label'), 100)
+        expect(animations).toHaveLength(0)
+        expect(byId('period-label').textContent).toBe('Февраль 2024')
+        expect(updateCharts).toHaveBeenLastCalledWith({ Food: 300 }, 'pie', false)
+        byId('period-next').click()
+        expect(animations).toHaveLength(0)
+        expect(byId('period-label').textContent).toBe('Март 2024')
+        expect(updateCharts).toHaveBeenLastCalledWith({ Transport: 50 }, 'pie', false)
+      })
+    })
+
+    it('свайп по подписи сдвигает произвольный период на его длину', () => {
+      change('transactions-limit', 'custom')
+      change('custom-start-date', '2024-03-30')
+      swipe(byId('period-label'), -90)
+      expect(byId('custom-start-date').value).toBe('2024-04-01')
+      expect(byId('custom-end-date').value).toBe('2024-04-02')
+    })
+
+    it('не перехватывает нажатия, диагональные движения, прокрутку, отмену и мультитач', () => {
+      const page = byId('home-page')
+      for (const [dx, dy] of [[0, 0], [24, 2], [80, 75], [12, 100]]) {
+        expect(swipe(page, dx, dy).defaultPrevented).toBe(false)
+      }
+      touch(page, 'touchstart', [[100, 100]])
+      expect(touch(page, 'touchmove', [[105, 130]]).defaultPrevented).toBe(false)
+      touch(page, 'touchend', [], [[210, 135]])
+      touch(page, 'touchstart', [[100, 100]])
+      touch(page, 'touchcancel', [])
+      touch(page, 'touchend', [], [[200, 100]])
+      touch(page, 'touchstart', [[100, 100]])
+      touch(page, 'touchstart', [[100, 100], [150, 100]])
+      touch(page, 'touchend', [[100, 100]], [[150, 100]])
+      touch(page, 'touchend', [], [[200, 100]])
+      expect(byId('period-label').textContent).toBe('Март 2024')
+      expect(updateCharts).toHaveBeenCalledTimes(1)
+    })
+
+    it('оставляет жесты увеличенному графику, элементам управления и фильтрам без дат', () => {
+      document.querySelector('.chart-viewport').classList.add('chart-viewport--zoomed')
+      for (const id of ['chart', 'transactions-limit', 'period-prev']) {
+        expect(swipe(byId(id), 100).defaultPrevented).toBe(false)
+      }
+      expect(byId('period-label').textContent).toBe('Март 2024')
+      for (const limit of ['all', 'default-tag', 'custom']) {
+        change('transactions-limit', limit)
+        expect(swipe(byId('home-page'), -100).defaultPrevented).toBe(false)
+      }
+    })
+
+    it('включает обе границы месяца в список, сумму, график и выборку для экспорта', () => {
+      expect(byId('period-label').textContent).toBe('Март 2024')
+      expect(byId('period-current').hidden).toBe(true)
+      byId('period-prev').click()
+      expect(byId('period-label').textContent).toBe('Февраль 2024')
+      expect(byId('period-current').hidden).toBe(false)
+      expect(byId('balance').textContent).toBe('300')
+      expect(document.querySelectorAll('.transaction-li')).toHaveLength(2)
+      expect(updateCharts).toHaveBeenLastCalledWith({ Food: 300 }, 'pie', false)
+      change('chart-target', 'rate')
+      expect(byId('balance').textContent).toBe('300')
+      const exported = vi.fn()
+      mgr.readTransactionsForCurrentLimit(exported)
+      expect(exported.mock.calls[0][0].map(t => t.id)).toEqual([1, 2])
+      byId('period-next').click()
+      expect(byId('period-current').hidden).toBe(true)
+      expect(byId('balance').textContent).toBe('50')
+    })
+
+    it('при быстром листании запоздавший ответ не заменяет выбранный период', () => {
+      const pending = []
+      mgr.db.readOnlyTransactionByDate = ([cb]) => pending.push(cb)
+      byId('period-prev').click()
+      byId('period-prev').click()
+      pending[1]([])
+      pending[0](sampleTransactions)
+      expect(byId('period-label').textContent).toBe('Январь 2024')
+      expect(byId('balance').textContent).toBe('0')
+      expect(byId('transactions').textContent).toContain('Нет записей по выбранному фильтру')
+    })
+
+    it('возвращается из пустого будущего периода и сбрасывает сдвиг при смене фильтра', () => {
+      byId('period-next').click()
+      expect(byId('period-label').textContent).toBe('Апрель 2024')
+      expect(byId('empty-state-demo-btn')).toBeNull()
+      byId('period-current').click()
+      expect(byId('balance').textContent).toBe('50')
+      byId('period-prev').click()
+      change('transactions-limit', 'day')
+      expect(byId('period-label').textContent).toContain('31 марта')
+      for (const limit of ['all', 'default-tag']) {
+        change('transactions-limit', limit)
+        expect(byId('period-navigation').hidden).toBe(true)
+      }
+    })
+
+    it('сдвигает обе произвольные даты на длину диапазона и скрывает стрелки при ошибке', () => {
+      change('transactions-limit', 'custom')
+      expect(byId('period-navigation').hidden).toBe(true)
+      expect(byId('custom-end-date').value).toBe('2024-03-31')
+      change('custom-start-date', '2024-03-01')
+      change('custom-end-date', '2024-03-03')
+      expect(byId('period-navigation').hidden).toBe(false)
+      byId('period-prev').click()
+      expect(byId('custom-start-date').value).toBe('2024-02-27')
+      expect(byId('custom-end-date').value).toBe('2024-02-29')
+      expect(byId('balance').textContent).toBe('200')
+      byId('period-next').click()
+      expect(byId('balance').textContent).toBe('50')
+      change('custom-end-date', '2024-02-28')
+      expect(byId('period-error').hidden).toBe(false)
+      expect(byId('period-navigation').hidden).toBe(true)
+      change('custom-end-date', '2024-03-01')
+      expect(byId('period-error').hidden).toBe(true)
+      expect(byId('period-navigation').hidden).toBe(false)
+    })
+  })
+
 })
 
 describe('TransactionManager.singleLoadTransactionsRender — фильтр по default tag', () => {

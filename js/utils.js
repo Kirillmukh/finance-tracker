@@ -70,14 +70,44 @@ export function getDateRange(period = "day", date = new Date(), customStart = nu
 
     case "custom":
       if (customStart && customEnd) {
-        result.start = new Date(customStart);
-        result.start.setHours(0, 0, 0, 0);
-        result.end = new Date(customEnd);
+        result.start = new Date(getTransactionTimestamp(customStart, "00:00"));
+        result.end = new Date(getTransactionTimestamp(customEnd, "00:00"));
         result.end.setHours(23, 59, 59, 999);
       }
       break;
   }
   return result;
+}
+
+export function shiftPeriod(period, { start, end }, direction) {
+  // The day just outside the range always belongs to the adjacent calendar period.
+  if (period !== "custom") {
+    const adjacent = new Date(direction < 0 ? start : end);
+    adjacent.setDate(adjacent.getDate() + direction);
+    return getDateRange(period, adjacent);
+  }
+
+  // Count calendar days independently of daylight saving transitions.
+  const dayNumber = d => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
+  const days = (dayNumber(end) - dayNumber(start) + 1) * direction;
+  const nextStart = new Date(start);
+  const nextEnd = new Date(end);
+  nextStart.setDate(start.getDate() + days);
+  nextEnd.setDate(end.getDate() + days);
+  nextStart.setHours(0, 0, 0, 0);
+  return { start: nextStart, end: nextEnd };
+}
+
+export function formatPeriod(period, { start, end }) {
+  if (period === "year") return String(start.getFullYear());
+  if (period === "month") {
+    const month = start.toLocaleDateString("ru-RU", { month: "long" });
+    return `${capitalize(month)} ${start.getFullYear()}`;
+  }
+  const dates = new Intl.DateTimeFormat("ru-RU", {
+    day: "numeric", month: period === "day" ? "long" : "short", year: "numeric",
+  });
+  return dates.formatRange(start, end);
 }
 
 export function toDateInputValue(date) {

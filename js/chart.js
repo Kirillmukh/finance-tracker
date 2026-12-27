@@ -123,7 +123,7 @@ function renderCustomLegend(chart) {
   updateLegendPercents(container, values, meta);
 }
 
-export function updateCharts(object, type = "pie") {
+export function updateCharts(object, type = "pie", animate = true) {
   const existing = Chart.getChart("chart");
   if (existing) {
     existing.$barZoom?.destroy();
@@ -142,6 +142,7 @@ export function updateCharts(object, type = "pie") {
       datasets: [{ data: values, backgroundColor: colors }],
     },
     options: {
+      ...(!animate ? { animation: false } : {}),
       ...(type === 'bar' ? { maintainAspectRatio: false } : {}),
       onClick: (event, elements, clickedChart) => {
         if (!onSliceClickCallback || clickedChart.$barZoom?.shouldSuppressClick()) return;
@@ -195,6 +196,7 @@ export function updateChartForTags() {
   const barChart = Chart.getChart("chart");
   barChart.data.datasets[0].label = "Сумма транзакций по тегам";
   barChart.options = {
+    ...(barChart.options.animation === false ? { animation: false } : {}),
     onClick: (event, elements, clickedChart) => {
       if (!onSliceClickCallback || clickedChart.$barZoom?.shouldSuppressClick()) return;
       onSliceClickCallback(elements.length > 0 ? clickedChart.data.labels[elements[0].index] : null);

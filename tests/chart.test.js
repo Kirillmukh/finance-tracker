@@ -106,6 +106,16 @@ describe('setSliceClickCallback — клик по сегменту график�
 })
 
 describe('updateCharts', () => {
+  it('при свайпе отключает собственную анимацию графика и сохраняет настройку для тегов', () => {
+    updateCharts({ lunch: 200 }, 'bar', false)
+    const config = global.Chart.mock.calls[0][1]
+    expect(config.options.animation).toBe(false)
+    mockChartInstance.options = config.options
+    global.Chart.getChart = () => mockChartInstance
+    updateChartForTags()
+    expect(mockChartInstance.options.animation).toBe(false)
+  })
+
   it('создаёт pie-чарт по умолчанию', () => {
     updateCharts({ Food: 100, Transport: 50 })
     expect(global.Chart).toHaveBeenCalledOnce()

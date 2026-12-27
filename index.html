@@ -60,34 +60,49 @@
         <div id="custom-period-inputs" style="display: none; margin: 10px 0;">
           <label>Начальная дата: <input type="date" id="custom-start-date" /></label>
           <label>Конечная дата: <input type="date" id="custom-end-date" /></label>
+          <span id="period-error" role="alert" hidden>Конечная дата раньше начальной</span>
+        </div>
+        <div id="period-navigation" role="group" aria-label="Выбор периода" hidden>
+          <button type="button" class="btn-secondary" id="period-prev" aria-label="Предыдущий период">
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 5 7.5 10l5 5"/></svg>
+          </button>
+          <div>
+            <div id="period-label" aria-live="polite" aria-atomic="true"></div>
+            <button type="button" id="period-current" hidden>К текущему периоду</button>
+          </div>
+          <button type="button" class="btn-secondary" id="period-next" aria-label="Следующий период">
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 5l5 5-5 5"/></svg>
+          </button>
         </div>
 
-        <div class="charts">
-          <div class="chart-container">
-            <div class="chart-viewport" role="region" aria-label="График расходов">
-              <div class="chart-surface">
-                <canvas id="chart"></canvas>
+        <div id="period-results">
+          <div class="charts">
+            <div class="chart-container">
+              <div class="chart-viewport" role="region" aria-label="График расходов">
+                <div class="chart-surface">
+                  <canvas id="chart"></canvas>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-        <div id="chart-zoom-controls" class="chart-zoom-controls" hidden>
-          <div class="chart-zoom-buttons" role="group" aria-label="Масштаб графика">
-            <button type="button" class="btn-secondary" data-chart-zoom="out" aria-label="Уменьшить график" aria-controls="chart">−</button>
-            <button type="button" class="btn-secondary" data-chart-zoom="reset" aria-label="Сбросить масштаб графика" aria-controls="chart">100%</button>
-            <button type="button" class="btn-secondary" data-chart-zoom="in" aria-label="Увеличить график" aria-controls="chart">+</button>
+          <div id="chart-zoom-controls" class="chart-zoom-controls" hidden>
+            <div class="chart-zoom-buttons" role="group" aria-label="Масштаб графика">
+              <button type="button" class="btn-secondary" data-chart-zoom="out" aria-label="Уменьшить график" aria-controls="chart">−</button>
+              <button type="button" class="btn-secondary" data-chart-zoom="reset" aria-label="Сбросить масштаб графика" aria-controls="chart">100%</button>
+              <button type="button" class="btn-secondary" data-chart-zoom="in" aria-label="Увеличить график" aria-controls="chart">+</button>
+            </div>
+            <p id="chart-zoom-hint">Разведите два пальца для увеличения, листайте вбок для просмотра</p>
           </div>
-          <p id="chart-zoom-hint">Разведите два пальца для увеличения, листайте вбок для просмотра</p>
-        </div>
-        <button id="legend-toggle" type="button" class="legend-toggle-btn">Категории ▾</button>
-        <div id="chart-legend" class="legend-hidden"></div>
+          <button id="legend-toggle" type="button" class="legend-toggle-btn">Категории ▾</button>
+          <div id="chart-legend" class="legend-hidden"></div>
 
-        <div id="category-filter-indicator" class="category-filter-indicator" style="display: none">
-          <span class="category-filter-text"><span id="category-filter-type">Категория</span>: <span id="category-filter-label"></span></span>
-          <button type="button" id="category-filter-clear" class="category-filter-clear" aria-label="Сбросить фильтр">&times;</button>
-        </div>
+          <div id="category-filter-indicator" class="category-filter-indicator" style="display: none">
+            <span class="category-filter-text"><span id="category-filter-type">Категория</span>: <span id="category-filter-label"></span></span>
+            <button type="button" id="category-filter-clear" class="category-filter-clear" aria-label="Сбросить фильтр">&times;</button>
+          </div>
 
-        <ul id="transactions"></ul>
+          <ul id="transactions"></ul>
+        </div>
       </div>
       <div id="export-page" class="page">
         <h3>Экспорт / Импорт данных</h3>

@@ -5,6 +5,7 @@ import {
   countMapDec,
   formatDate,
   getDateRange,
+  shiftPeriod,
   groupTransactions,
   capitalize,
   unionStart,
@@ -170,6 +171,30 @@ describe('getDateRange', () => {
     const { start, end } = getDateRange('custom', now)
     expect(start.getTime()).toBe(now.getTime())
     expect(end.getTime()).toBe(now.getTime())
+  })
+})
+
+describe('shiftPeriod', () => {
+  it.each([
+    ['day', new Date(2024, 2, 1), '2024-02-29', '2024-02-29'],
+    ['week', new Date(2025, 0, 12), '2024-12-30', '2025-01-05'],
+    ['month', new Date(2024, 2, 31), '2024-02-01', '2024-02-29'],
+    ['year', new Date(2025, 0, 1), '2024-01-01', '2024-12-31'],
+  ])('%s: предыдущий период и обратный переход', (limit, date, start, end) => {
+    const current = getDateRange(limit, date)
+    const previous = shiftPeriod(limit, current, -1)
+    expect(toDateInputValue(previous.start)).toBe(start)
+    expect(toDateInputValue(previous.end)).toBe(end)
+    expect(+previous.end + 1).toBe(+current.start)
+    expect(shiftPeriod(limit, previous, 1)).toEqual(getDateRange(limit, date))
+  })
+
+  it('сдвигает произвольный период на целые календарные дни при смене времени', () => {
+    const current = getDateRange('custom', new Date(), '2024-03-09', '2024-03-11')
+    const next = shiftPeriod('custom', current, 1)
+    expect(next.start).toEqual(new Date(2024, 2, 12))
+    expect(next.end).toEqual(new Date(2024, 2, 14, 23, 59, 59, 999))
+    expect(shiftPeriod('custom', next, -1)).toEqual(current)
   })
 })
 

@@ -1,7 +1,50 @@
 // Transactions module - handles transaction operations and rendering
-import { RATES, formatDate, groupTransactions, getDateRange, countMapInc, countMapDec, shiftDateInputValue, shiftTimeInputValue, getTransactionTimestamp, toDateInputValue, toTimeInputValue } from './utils.js';
+import { RATES, formatDate, groupTransactions, getDateRange, shiftPeriod, formatPeriod, countMapInc, countMapDec, shiftDateInputValue, shiftTimeInputValue, getTransactionTimestamp, toDateInputValue, toTimeInputValue } from './utils.js';
 import { updateCharts, updateChartForRates, updateChartForTags, setLegendClickCallback, setSliceClickCallback, getHiddenCategories, clearHiddenCategories } from './chart.js';
 import { Storage } from './storage.js';
+
+function setupPeriodSwipe(movePeriod) {
+  const home = document.getElementById("home-page");
+  const navigation = document.getElementById("period-navigation");
+  const minDistance = 48;
+  let start = null;
+
+  home.addEventListener("touchstart", (event) => {
+    start = null;
+    if (navigation.hidden || event.touches.length !== 1 || window.visualViewport?.scale > 1) return;
+    if (event.target.closest("input, select, button, a, .chart-viewport--zoomed")) return;
+    const touch = event.touches[0];
+    start = { x: touch.clientX, y: touch.clientY, id: touch.identifier };
+  }, { passive: true });
+
+  home.addEventListener("touchmove", (event) => {
+    if (!start) return;
+    const touch = event.touches[0];
+    if (event.touches.length !== 1 || touch.identifier !== start.id) {
+      start = null;
+      return;
+    }
+    // Once vertical scrolling starts, drifting sideways must not change the period.
+    const dy = Math.abs(touch.clientY - start.y);
+    if (dy > 10 && dy > Math.abs(touch.clientX - start.x)) start = null;
+  }, { passive: true });
+
+  home.addEventListener("touchcancel", () => { start = null; });
+  home.addEventListener("touchend", (event) => {
+    const origin = start;
+    start = null;
+    if (!origin || event.touches.length || navigation.hidden) return;
+    const touch = event.changedTouches[0];
+    if (touch.identifier !== origin.id) return;
+    const dx = touch.clientX - origin.x;
+    const dy = touch.clientY - origin.y;
+    if (Math.abs(dx) < minDistance || Math.abs(dx) < 1.5 * Math.abs(dy)) return;
+
+    // A swipe on a transaction or chart must not also trigger its tap action.
+    if (event.cancelable) event.preventDefault();
+    movePeriod(dx < 0 ? 1 : -1);
+  }, { passive: false });
+}
 
 export class TransactionManager {
   constructor(db, ui, modal, navigation) {
@@ -14,6 +57,9 @@ export class TransactionManager {
     this.allDescriptions = null;
     this.descriptionCategoryCounts = new Map();
     this.limit = Storage.getLimit();
+    this.periodDate = null;
+    this.renderRequestId = 0;
+    this.periodAnimations = [];
     this.chartTarget = Storage.getChartTarget();
     this.currentTransactions = [];
     this.categoryFilter = null;
@@ -113,7 +159,7 @@ export class TransactionManager {
     if (categories.size === 0) this.descriptionCategoryCounts.delete(description);
   }
 
-  loadTransactions(transactions) {
+  loadTransactions(transactions, animateChart = true) {
     this.currentTransactions = transactions;
     this.categoryFilter = null;
     this.tagFilter = null;
@@ -128,13 +174,8 @@ export class TransactionManager {
       delete chartObject[Storage.getDefaultTag()];
     }
 
-    if (this.chartTarget === "tags") {
-      updateCharts(chartObject, "bar");
-      updateChartForTags();
-    } else {
-      updateCharts(chartObject);
-    }
-
+    updateCharts(chartObject, this.chartTarget === "tags" ? "bar" : "pie", animateChart);
+    if (this.chartTarget === "tags") updateChartForTags();
     if (this.chartTarget === "rate") {
       updateChartForRates(chartObject);
     }
@@ -498,7 +539,18 @@ export class TransactionManager {
     this.modal.close();
   }
 
-  readTransactionsForCurrentLimit(callback) {
+  getSelectedPeriod() {
+    const now = new Date();
+    if (this.limit === "custom") {
+      const start = document.getElementById("custom-start-date").value;
+      const end = document.getElementById("custom-end-date").value || toDateInputValue(now);
+      return start ? getDateRange("custom", now, start, end) : null;
+    }
+    if (this.limit === "all" || this.limit === "default-tag") return null;
+    return getDateRange(this.limit, this.periodDate ?? now);
+  }
+
+  readTransactionsForCurrentLimit(callback, period = this.getSelectedPeriod()) {
     if (this.limit === "default-tag") {
       const defaultTag = Storage.getDefaultTag();
       if (defaultTag) {
@@ -511,33 +563,72 @@ export class TransactionManager {
       Storage.setLimit("all");
     }
 
-    let customStart = null;
-    let customEnd = null;
-
-    if (this.limit === "custom") {
-      const startInput = document.getElementById("custom-start-date");
-      const endInput = document.getElementById("custom-end-date");
-
-      if (startInput && startInput.value) {
-        customStart = startInput.value;
-        // If end date is not specified, use today's date
-        customEnd = endInput && endInput.value ? endInput.value : new Date().toISOString().split('T')[0];
-      }
-    }
-
-    const period = getDateRange(this.limit, new Date(), customStart, customEnd);
-    if (period.start.getTime() === period.end.getTime()) {
-      this.db.readOnlyTransaction([(transactions) => callback(transactions)]);
+    if (!period) {
+      this.db.readOnlyTransaction([callback]);
+    } else if (period.start > period.end) {
+      callback([]);
     } else {
       this.db.readOnlyTransactionByDate(
-        [(transactions) => callback(transactions)],
-        IDBKeyRange.bound(period.start.getTime(), period.end.getTime(), true, true)
+        [callback],
+        IDBKeyRange.bound(period.start.getTime(), period.end.getTime())
       );
     }
   }
 
-  singleLoadTransactionsRender() {
-    this.readTransactionsForCurrentLimit((transactions) => this.loadTransactions(transactions));
+  singleLoadTransactionsRender(periodDirection = 0) {
+    const requestId = ++this.renderRequestId;
+    this.periodAnimations.forEach(animation => animation.cancel());
+    this.periodAnimations = [];
+    const period = this.getSelectedPeriod();
+    const slide = periodDirection && Element.prototype.animate &&
+      !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (!slide) this.updatePeriodNavigation(period);
+
+    this.readTransactionsForCurrentLimit((transactions) => {
+      if (requestId !== this.renderRequestId) return;
+      if (!slide) {
+        this.loadTransactions(transactions, !periodDirection);
+        return;
+      }
+
+      // Keep the old period visible until the new records are ready.
+      this.animatePeriodChange(periodDirection, requestId, () => {
+        this.updatePeriodNavigation(period);
+        this.loadTransactions(transactions, false);
+      });
+    }, period);
+  }
+
+  animatePeriodChange(direction, requestId, render) {
+    const parts = document.querySelectorAll("#home-page .balance, #period-navigation > div, #period-results");
+    const rest = { transform: "translateX(0)", opacity: 1 };
+    const edge = x => ({ transform: `translateX(${x}px)`, opacity: 0 });
+    const play = (frames, options) => Array.from(parts, part => part.animate(frames, options));
+
+    this.periodAnimations = play([rest, edge(-24 * direction)], {
+      duration: 100, easing: "ease-in", fill: "forwards",
+    });
+    this.periodAnimations[0].onfinish = () => {
+      if (requestId !== this.renderRequestId) return;
+      this.periodAnimations.forEach(animation => animation.cancel());
+      render();
+      this.periodAnimations = play([edge(32 * direction), rest], {
+        duration: 210, easing: "cubic-bezier(0.2, 0.75, 0.25, 1)",
+      });
+    };
+  }
+
+  updatePeriodNavigation(period) {
+    const nav = document.getElementById("period-navigation");
+    if (!nav) return;
+
+    const invalid = period && period.start > period.end;
+    document.getElementById("period-error").hidden = !invalid;
+    nav.hidden = !period || invalid;
+    if (nav.hidden) return;
+
+    document.getElementById("period-label").textContent = formatPeriod(this.limit, period);
+    document.getElementById("period-current").hidden = !this.periodDate;
   }
 
   setupTransactionForm() {
@@ -651,40 +742,47 @@ export class TransactionManager {
 
     transactionLimitSelect.value = this.limit;
 
-    // Show/hide custom period inputs based on initial value
-    if (this.limit === "custom") {
-      customPeriodInputs.style.display = "flex";
-      if (!endDateInput.value) {
-        endDateInput.value = new Date().toISOString().split('T')[0];
-      }
-    }
-    
-    transactionLimitSelect.addEventListener("change", (event) => {
-      const value = event.target.value;
-      Storage.setLimit(value);
-      this.limit = value;
-      
-      // Show/hide custom period inputs
-      if (value === "custom") {
-        customPeriodInputs.style.display = "flex";
-        if (!endDateInput.value) {
-          endDateInput.value = new Date().toISOString().split('T')[0];
-        }
-      } else {
-        customPeriodInputs.style.display = "none";
-        this.singleLoadTransactionsRender();
-      }
-    });
-    
-    // Add event listeners to date inputs
-    const handleDateChange = () => {
-      if (this.limit === "custom" && startDateInput.value) {
-        this.singleLoadTransactionsRender();
-      }
+    const updateCustomInputs = () => {
+      const custom = this.limit === "custom";
+      customPeriodInputs.style.display = custom ? "flex" : "none";
+      if (custom && !endDateInput.value) endDateInput.value = toDateInputValue(new Date());
     };
-    
+    updateCustomInputs();
+
+    transactionLimitSelect.addEventListener("change", () => {
+      this.limit = transactionLimitSelect.value;
+      this.periodDate = null;
+      Storage.setLimit(this.limit);
+      updateCustomInputs();
+      this.singleLoadTransactionsRender();
+    });
+
+    const handleDateChange = () => {
+      if (this.limit === "custom") this.singleLoadTransactionsRender();
+    };
     startDateInput.addEventListener("change", handleDateChange);
     endDateInput.addEventListener("change", handleDateChange);
+
+    const movePeriod = (direction) => {
+      const period = this.getSelectedPeriod();
+      if (!period || period.start > period.end) return;
+      const next = shiftPeriod(this.limit, period, direction);
+      if (this.limit === "custom") {
+        startDateInput.value = toDateInputValue(next.start);
+        endDateInput.value = toDateInputValue(next.end);
+      } else {
+        const now = new Date();
+        this.periodDate = next.start <= now && now <= next.end ? null : next.start;
+      }
+      this.singleLoadTransactionsRender(direction);
+    };
+    setupPeriodSwipe(movePeriod);
+    document.getElementById("period-prev").addEventListener("click", () => movePeriod(-1));
+    document.getElementById("period-next").addEventListener("click", () => movePeriod(1));
+    document.getElementById("period-current").addEventListener("click", () => {
+      this.periodDate = null;
+      this.singleLoadTransactionsRender();
+    });
   }
 
   setupChartTargetSelect() {
