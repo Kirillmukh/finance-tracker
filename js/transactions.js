@@ -3,6 +3,10 @@ import { RATES, formatDate, groupTransactions, getDateRange, countMapInc, countM
 import { updateCharts, updateChartForRates, updateChartForTags, setLegendClickCallback, setSliceClickCallback, getHiddenCategories, clearHiddenCategories } from './chart.js';
 import { Storage } from './storage.js';
 
+function normalizeSearch(value) {
+  return value.toLowerCase().replaceAll("ё", "е").replace(/(\d),(?=\d)/g, "$1.");
+}
+
 export class TransactionManager {
   constructor(db, ui, modal, navigation) {
     this.db = db;
@@ -16,6 +20,8 @@ export class TransactionManager {
     this.limit = Storage.getLimit();
     this.chartTarget = Storage.getChartTarget();
     this.currentTransactions = [];
+    this.loadedLimit = null;
+    this.searchTerms = [];
     this.categoryFilter = null;
     this.tagFilter = null;
   }
@@ -34,6 +40,7 @@ export class TransactionManager {
       if (this.chartTarget === "tags") this.toggleTagFilter(label);
     });
 
+    this.setupTransactionSearch();
     this.singleLoadTransactionsRender();
     
     // Wait for categories and tags to load before continuing
@@ -115,13 +122,14 @@ export class TransactionManager {
 
   loadTransactions(transactions) {
     this.currentTransactions = transactions;
+    this.loadedLimit = this.limit;
     this.categoryFilter = null;
     this.tagFilter = null;
     this.updateCategoryFilterIndicator();
-    this.renderTransactionsList(transactions);
 
     // Clear hidden categories when loading new data
     clearHiddenCategories();
+    this.renderTransactionsList(this.getVisibleTransactions());
 
     const chartObject = groupTransactions(transactions, this.chartTarget);
     if (this.chartTarget === "tags" && this.limit === "default-tag") {
@@ -142,10 +150,8 @@ export class TransactionManager {
 
   renderTransactionsList(transactions) {
     const list = document.getElementById("transactions");
-    const balanceElement = document.getElementById("balance");
 
     list.innerHTML = "";
-    let balance = 0;
 
     transactions.sort((a, b) => b.date - a.date);
 
@@ -154,8 +160,12 @@ export class TransactionManager {
       emptyLi.className = "empty-state";
       // The demo button clears the whole DB on load, so it may only appear
       // when the DB is truly empty — an empty *filtered* view doesn't count.
-      const isFiltered = this.limit !== "all" || this.categoryFilter !== null || this.tagFilter !== null;
-      if (isFiltered) {
+      // The selected period can change before the new data arrives.
+      const isFiltered = this.limit !== "all" || this.loadedLimit !== "all" || this.categoryFilter !== null || this.tagFilter !== null;
+      if (this.searchTerms.length) {
+        emptyLi.textContent = "По вашему запросу ничего не найдено";
+        list.appendChild(emptyLi);
+      } else if (isFiltered) {
         emptyLi.innerHTML = `<span class="empty-state-icon">📋</span><span>Нет записей по выбранному фильтру</span>`;
         list.appendChild(emptyLi);
       } else {
@@ -231,17 +241,30 @@ export class TransactionManager {
         </div>
       `;
       list.appendChild(li);
-
-      balance += transaction.amount;
     });
 
-    balanceElement.textContent = balance;
+    this.updateBalanceWithHiddenCategories(transactions);
+  }
+
+  setupTransactionSearch() {
+    const input = document.getElementById("transaction-search");
+    if (!input) return;
+
+    input.addEventListener("input", () => {
+      this.searchTerms = normalizeSearch(input.value).match(/\S+/g) || [];
+      this.renderTransactionsList(this.getVisibleTransactions());
+    });
   }
 
   getVisibleTransactions() {
-    if (this.categoryFilter) return this.currentTransactions.filter(t => t.category === this.categoryFilter);
-    if (this.tagFilter) return this.currentTransactions.filter(t => t.tags.includes(this.tagFilter));
-    return this.currentTransactions;
+    if (!this.categoryFilter && !this.tagFilter && !this.searchTerms.length) return this.currentTransactions;
+    return this.currentTransactions.filter(t => {
+      if (this.categoryFilter && t.category !== this.categoryFilter) return false;
+      if (this.tagFilter && !t.tags.includes(this.tagFilter)) return false;
+      if (!this.searchTerms.length) return true;
+      const text = normalizeSearch([t.description, t.category, ...t.tags, t.amount].join(" "));
+      return this.searchTerms.every(term => text.includes(term));
+    });
   }
 
   toggleCategoryFilter(category) {
@@ -251,7 +274,6 @@ export class TransactionManager {
     this.categoryFilter = next;
     this.updateCategoryFilterIndicator();
     this.renderTransactionsList(this.getVisibleTransactions());
-    this.updateBalanceWithHiddenCategories();
   }
 
   toggleTagFilter(tag) {
@@ -261,7 +283,6 @@ export class TransactionManager {
     this.tagFilter = next;
     this.updateCategoryFilterIndicator();
     this.renderTransactionsList(this.getVisibleTransactions());
-    this.updateBalanceWithHiddenCategories();
   }
 
   updateCategoryFilterIndicator() {
@@ -282,13 +303,13 @@ export class TransactionManager {
     }
   }
 
-  updateBalanceWithHiddenCategories() {
+  updateBalanceWithHiddenCategories(transactions = this.getVisibleTransactions()) {
     const balanceElement = document.getElementById("balance");
     const hiddenCategories = getHiddenCategories();
     
     let balance = 0;
     
-    this.getVisibleTransactions().forEach((transaction) => {
+    transactions.forEach((transaction) => {
       // Determine which field to check based on chartTarget
       let shouldInclude = true;
       
