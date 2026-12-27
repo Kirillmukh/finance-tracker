@@ -359,6 +359,32 @@ input[type="time"] {
   display: none;
 }
 
+.transaction-search {
+  position: relative;
+  margin-top: 12px;
+}
+
+.transaction-search svg {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+#transaction-search {
+  width: 100%;
+  margin: 0;
+  padding-left: 38px;
+  color-scheme: var(--input-color-scheme);
+}
+
+#transaction-search::placeholder {
+  -webkit-text-fill-color: var(--text-muted);
+  color: var(--text-muted);
+}
+
 #transactions {
   list-style: none;
   padding: 0;
@@ -1000,6 +1026,7 @@ select:focus {
 
 /* Текстовые поля */
 input[type="text"],
+input[type="search"],
 input[type="number"],
 input[type="email"],
 input[type="password"] {

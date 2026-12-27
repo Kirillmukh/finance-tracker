@@ -385,6 +385,96 @@ describe('TransactionManager.loadTransactions — DOM рендеринг', () =>
   })
 })
 
+describe('Поиск по транзакциям', () => {
+  const rows = [
+    { ...sampleTransactions[0], description: 'Зелёный чай', category: 'Кафе', tags: ['Утро', 'Работа'], amount: 125.5 },
+    { ...sampleTransactions[1], description: 'Кофе', category: 'Кафе', tags: ['Утро'] },
+    { ...sampleTransactions[2], description: 'Чай', category: 'Продукты', tags: [] },
+  ]
+  let mgr
+
+  beforeEach(async () => {
+    document.body.innerHTML = `
+      <input id="transaction-search" type="search">
+      <ul id="transactions"></ul><span id="balance"></span>`
+    mgr = makeManager()
+    mgr.db.readOnlyTransaction = vi.fn((callbacks, done) => {
+      callbacks.forEach(fn => fn([...rows]))
+      done?.()
+    })
+    await mgr.init()
+  })
+
+  function search(query) {
+    const input = document.getElementById('transaction-search')
+    input.value = query
+    input.dispatchEvent(new Event('input'))
+  }
+
+  function descriptions() {
+    return [...document.querySelectorAll('.transaction-li strong')].map(el => el.textContent)
+  }
+
+  it.each([' зелЕН ', 'работ', '125,5', '125.5', 'утр   чай КАФ'])('находит «%s»', query => {
+    search(query)
+    expect(descriptions()).toEqual(['Зелёный чай'])
+  })
+
+  it('обновляет список и суммы без повторного чтения базы и перестроения графика', () => {
+    mgr.db.readOnlyTransaction.mockClear()
+    updateCharts.mockClear()
+    search('чаЙ')
+    expect(descriptions()).toEqual(['Чай', 'Зелёный чай'])
+    expect(document.getElementById('balance').textContent).toBe('175.5')
+    expect(document.querySelector('.date-separator-sum').textContent).toBe('175.5 ₽')
+    search('   ')
+    expect(descriptions()).toEqual(['Чай', 'Кофе', 'Зелёный чай'])
+    expect(document.getElementById('balance').textContent).toBe('375.5')
+    expect(mgr.db.readOnlyTransaction).not.toHaveBeenCalled()
+    expect(updateCharts).not.toHaveBeenCalled()
+  })
+
+  it('совмещает поиск с категорией и учитывает скрытые категории в балансе', () => {
+    getHiddenCategories.mockReturnValue(new Set(['Продукты']))
+    search('чай')
+    expect(document.getElementById('balance').textContent).toBe('125.5')
+    mgr.toggleCategoryFilter('Кафе')
+    expect(descriptions()).toEqual(['Зелёный чай'])
+    search('')
+    expect(descriptions()).toEqual(['Кофе', 'Зелёный чай'])
+  })
+
+  it('сохраняет запрос при смене периода и снятии фильтра по тегу', () => {
+    search('чай')
+    mgr.limit = 'day'
+    mgr.chartTarget = 'tags'
+    mgr.loadTransactions(rows.slice(1))
+    expect(descriptions()).toEqual(['Чай'])
+    mgr.toggleTagFilter('Утро')
+    expect(descriptions()).toEqual([])
+    mgr.toggleTagFilter(null)
+    expect(descriptions()).toEqual(['Чай'])
+  })
+
+  it('при отсутствии совпадений не предлагает загрузить демо', () => {
+    search('нет такого описания')
+    expect(document.querySelector('.empty-state').textContent).toContain('ничего не найдено')
+    expect(document.getElementById('balance').textContent).toBe('0')
+    expect(document.getElementById('empty-state-demo-btn')).toBeNull()
+  })
+
+  it('не показывает демо при очистке поиска до загрузки всех записей', () => {
+    mgr.limit = 'day'
+    mgr.loadTransactions([])
+    search('чай')
+    mgr.limit = 'all'
+    search('')
+    expect(document.getElementById('empty-state-demo-btn')).toBeNull()
+    mgr.loadTransactions([])
+    expect(document.getElementById('empty-state-demo-btn')).not.toBeNull()
+  })
+})
+
 describe('TransactionManager.toggleCategoryFilter — фильтр по клику на сегмент графика', () => {
   function setupFilterDOM() {
     document.body.innerHTML = `
