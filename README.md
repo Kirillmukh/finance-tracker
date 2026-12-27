@@ -48,7 +48,7 @@ python -m http.server 8080
 Тесты — Vitest + jsdom + fake-indexeddb:
 
 ```sh
-npm install
+npm ci                # установить зависимости после клонирования или изменения package-lock.json
 npm test              # запустить все тесты
 npm run test:watch    # режим наблюдения
 npm run test:coverage # отчёт о покрытии

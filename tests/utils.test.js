@@ -78,7 +78,7 @@ describe('countMapDec', () => {
 })
 
 describe('formatDate', () => {
-  it('возвращает ДД.ММ.ГГГГ без флага day', () => {
+  it('возвращает ГГГГ.ММ.ДД без флага day', () => {
     const date = new Date(2024, 0, 5) // 5 янв 2024
     expect(formatDate(date)).toBe('2024.01.05')
   })

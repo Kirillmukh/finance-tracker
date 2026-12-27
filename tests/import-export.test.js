@@ -147,7 +147,7 @@ describe('ImportExport.exportData', () => {
     expect(document.getElementById('export-status').textContent).toBe('Успешно экспортировано!')
   })
 
-  it('имя файла содержит дату в формате ДД.ММ.ГГГГ', () => {
+  it('имя файла содержит дату в формате ГГГГ.ММ.ДД', () => {
     let downloadName = ''
     const origCreateElement = document.createElement.bind(document)
     vi.spyOn(document, 'createElement').mockImplementation((tag) => {

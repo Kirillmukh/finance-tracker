@@ -704,7 +704,8 @@ describe('TransactionManager.openTransactionModal — открытие мода�
     document.getElementById('modal-time-plus').click()
     document.getElementById('modal-save-btn').click()
 
-    expect(mgr.db.updateTransaction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    expect(mgr.db.updateTransaction).toHaveBeenCalledOnce()
+    expect(mgr.db.updateTransaction).toHaveBeenCalledWith(expect.objectContaining({
       date: new Date(2024, 2, 14, 0, 45, 17).getTime(),
     }), expect.any(Function))
     expect(mgr.modal.close).toHaveBeenCalledOnce()
